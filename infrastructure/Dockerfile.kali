@@ -1,0 +1,155 @@
+# infrastructure/Dockerfile.kali
+# Imagen del agente atacante — contiene todas las herramientas de seguridad.
+# Se construye una sola vez y se reutiliza en todas las sesiones.
+#
+# Construcción:
+#   docker build -f infrastructure/Dockerfile.kali -t cyberagent/kali-tools:latest .
+#
+# Uso manual:
+#   docker run --rm -it --network cyberagent_<session_id> cyberagent/kali-tools:latest
+
+FROM kalilinux/kali-rolling:latest
+
+
+RUN echo "deb http://mirror.sg.gs/kali kali-rolling main contrib non-free non-free-firmware" > /etc/apt/sources.list
+
+# ── Variables de construcción ─────────────────────────────────
+ARG DEBIAN_FRONTEND=noninteractive
+ARG TOOL_DIR=/opt/tools
+
+# ── Sistema base ──────────────────────────────────────────────
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+        \
+        # Utilidades base
+        curl \
+        wget \
+        git \
+        vim \
+        nano \
+        less \
+        ca-certificates \
+        gnupg \
+        lsb-release \
+        jq \
+        unzip \
+        zip \
+        procps \
+        file \
+        \
+        # Networking / DNS
+        iputils-ping \
+        net-tools \
+        dnsutils \
+        netcat-openbsd \
+        socat \
+        \
+        # Python
+        python3 \
+        python3-pip \
+        python3-venv \
+        python3-dev \
+        pipx \
+        \
+        # Build / compilation
+        build-essential \
+        gcc \
+        g++ \
+        make \
+        libssl-dev \
+        libffi-dev \
+        libpcap-dev \
+        \
+        # Ruby
+        ruby \
+        ruby-dev \
+        \
+        # Recon / scanning
+        nmap \
+        masscan \
+        # Traffic analysis
+        tcpdump \
+        tshark \
+        wireshark-common \
+        ngrep \
+        dsniff \
+        \
+        # Web security
+        nikto \
+        dirb \
+        gobuster \
+        ffuf \
+        feroxbuster \
+        sqlmap \
+        \
+        # Exploitation
+        metasploit-framework \
+        exploitdb \
+        \
+        # Password attacks
+        hydra \
+        john \
+        hashcat \
+        wordlists \
+        crunch \
+        \
+        # OSINT
+        theharvester \
+        whois \
+        dnsrecon \
+        amass \
+        \
+        # HTTP clients
+        httpie \
+        \
+    && apt-get clean && \
+    rm -rf /var/lib/apt/lists/*
+
+# ── Herramientas Python adicionales ──────────────────────────
+RUN pip3 install --no-cache-dir --break-system-packages \
+    impacket \
+    pwntools \
+    scapy \
+    requests \
+    dnspython \
+    paramiko
+
+# ── Herramientas Go (subfinder, nuclei, httpx) ────────────────
+RUN curl -sSL https://go.dev/dl/go1.21.0.linux-amd64.tar.gz \
+        | tar -xz -C /usr/local && \
+    echo 'export PATH=$PATH:/usr/local/go/bin:$HOME/go/bin' >> /root/.bashrc
+
+ENV PATH="${PATH}:/usr/local/go/bin:/root/go/bin"
+
+RUN go install -v github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest 2>/dev/null || true && \
+    go install -v github.com/projectdiscovery/nuclei/v3/cmd/nuclei@latest 2>/dev/null || true && \
+    go install -v github.com/projectdiscovery/httpx/cmd/httpx@latest 2>/dev/null || true && \
+    go install -v github.com/projectdiscovery/dnsx/cmd/dnsx@latest 2>/dev/null || true
+
+# ── Wordlists ─────────────────────────────────────────────────
+RUN mkdir -p /usr/share/wordlists && \
+    # SecLists (solo directorios y contraseñas comunes para no inflar la imagen)
+    git clone --depth 1 --filter=blob:none --sparse \
+        https://github.com/danielmiessler/SecLists.git /opt/seclists 2>/dev/null || true && \
+    cd /opt/seclists && \
+    git sparse-checkout set \
+        Discovery/Web-Content \
+        Passwords/Common-Credentials \
+        Usernames 2>/dev/null || true
+
+# ── Directorios de trabajo ────────────────────────────────────
+RUN mkdir -p \
+    /workspace/evidence \
+    /workspace/reports \
+    /workspace/loot \
+    ${TOOL_DIR}
+
+WORKDIR /workspace
+
+# ── Healthcheck ───────────────────────────────────────────────
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD nmap --version > /dev/null 2>&1 && echo "healthy" || exit 1
+
+# ── Entrypoint ────────────────────────────────────────────────
+# Por defecto queda en bash para que el DockerManager ejecute comandos via exec
+CMD ["/bin/bash"]

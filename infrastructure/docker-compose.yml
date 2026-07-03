@@ -1,0 +1,122 @@
+# infrastructure/docker-compose.yml
+# Entorno completo de laboratorio para cyber_agent.
+#
+# Uso:
+#   docker-compose -f infrastructure/docker-compose.yml up -d        # Levantar lab
+#   docker-compose -f infrastructure/docker-compose.yml down -v      # Destruir lab
+#   docker-compose -f infrastructure/docker-compose.yml logs -f      # Ver logs
+#
+# La red es INTERNA — los contenedores no tienen acceso a internet.
+# El agente attacker puede alcanzar el target en 172.20.0.3.
+
+version: "3.9"
+
+# ═══════════════════════════════════════════════════════════
+# NETWORKS
+# ═══════════════════════════════════════════════════════════
+networks:
+  lab_network:
+    driver: bridge
+    internal: true          # Sin acceso a internet — entorno aislado
+    ipam:
+      config:
+        - subnet: 172.20.0.0/24
+          gateway: 172.20.0.1
+
+# ═══════════════════════════════════════════════════════════
+# VOLUMES
+# ═══════════════════════════════════════════════════════════
+volumes:
+  evidence:
+    driver: local
+  reports:
+    driver: local
+  loot:
+    driver: local
+
+# ═══════════════════════════════════════════════════════════
+# SERVICES
+# ═══════════════════════════════════════════════════════════
+services:
+
+  # ── Agente atacante ───────────────────────────────────────
+  attacker:
+    build:
+      context: ..
+      dockerfile: infrastructure/Dockerfile.kali
+    image: cyberagent/kali-tools:latest
+    container_name: cyberagent_attacker
+    hostname: attacker
+    networks:
+      lab_network:
+        ipv4_address: 172.20.0.2
+    volumes:
+      - evidence:/workspace/evidence    # Evidencias de la sesión
+      - reports:/workspace/reports      # Reportes generados
+      - loot:/workspace/loot            # Datos extraídos del target
+      - ..:/app:ro                      # Código del proyecto (solo lectura)
+    working_dir: /workspace
+    environment:
+      - TARGET_IP=172.20.0.3
+      - TARGET_HOST=target
+      # Las API keys se pasan desde el .env del host
+      - DEFAULT_LLM_PROVIDER=${DEFAULT_LLM_PROVIDER:-enterprise}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - ENTERPRISE_AI_URL=${ENTERPRISE_AI_URL:-}
+      - ENTERPRISE_AI_KEY=${ENTERPRISE_AI_KEY:-}
+      - ENTERPRISE_AI_EMAIL=${ENTERPRISE_AI_EMAIL:-}
+    cap_add:
+      - NET_ADMIN     # Para tcpdump y manipulación de red
+      - NET_RAW       # Para escaneos de bajo nivel (nmap -sS)
+    stdin_open: true
+    tty: true
+    restart: unless-stopped
+    depends_on:
+      target:
+        condition: service_healthy
+
+  # ── Target vulnerable ─────────────────────────────────────
+  target:
+    build:
+      context: ..
+      dockerfile: infrastructure/Dockerfile.target
+    image: cyberagent/target-lab:latest
+    container_name: cyberagent_target
+    hostname: target
+    networks:
+      lab_network:
+        ipv4_address: 172.20.0.3
+    # Puertos NO expuestos al host — solo accesibles desde attacker
+    # Para acceso externo de debug, descomentar las líneas ports:
+    # ports:
+    #   - "127.0.0.1:8080:80"       # Apache/DVWA (solo localhost)
+    #   - "127.0.0.1:2222:22"       # SSH
+    environment:
+      - LAB_MODE=vulnerable         # Activa configuraciones inseguras intencionales
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:80"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # ── Monitor de tráfico (opcional) ────────────────────────
+  # Captura todo el tráfico de la red interna para análisis forense posterior.
+  # Descomentar para activar.
+  #
+  # traffic_monitor:
+  #   image: nicolaka/netshoot:latest
+  #   container_name: cyberagent_monitor
+  #   hostname: monitor
+  #   networks:
+  #     lab_network:
+  #       ipv4_address: 172.20.0.4
+  #   volumes:
+  #     - evidence:/captures
+  #   command: >
+  #     sh -c "tcpdump -i eth0 -w /captures/traffic_$(date +%Y%m%d_%H%M%S).pcap"
+  #   cap_add:
+  #     - NET_ADMIN
+  #     - NET_RAW
+  #   restart: unless-stopped

@@ -1,0 +1,16 @@
+# cyber_agent — dependencias
+# Instalar con: pip install -r requirements.txt
+
+# ── LLM ──────────────────────────────────────────────────────
+anthropic>=0.25.0          # Cliente oficial Anthropic
+requests>=2.31.0           # HTTP para Enterprise LLM y herramientas
+
+# ── Configuración ─────────────────────────────────────────────
+python-dotenv>=1.0.0       # Carga variables desde .env
+
+# ── Async ────────────────────────────────────────────────────
+# asyncio viene en stdlib Python 3.11+, no requiere instalación
+
+# ── Opcional: mejora la experiencia de CLI ───────────────────
+# colorama>=0.4.6          # Colores en terminal Windows
+# rich>=13.0.0             # Output enriquecido (tablas, progress bars)

@@ -1,0 +1,132 @@
+# infrastructure/Dockerfile.target
+# Imagen de target vulnerable para laboratorios internos.
+#
+# ADVERTENCIA: SOLO para redes aisladas (--network internal).
+#              NUNCA exponer a internet ni a redes de producción.
+#
+# Servicios:
+#   22   — SSH  (root:toor)
+#   21   — FTP  (anónimo)
+#   80   — Apache + DVWA
+#   3306 — MySQL (root sin contraseña)
+#   6379 — Redis (sin autenticación)
+#
+# Build:
+#   docker build -f infrastructure/Dockerfile.target -t cyberagent/target-lab:latest .
+
+FROM debian:bullseye-slim
+
+ARG DEBIAN_FRONTEND=noninteractive
+
+# ── Paquetes ──────────────────────────────────────────────────
+RUN apt-get update -qq && \
+    apt-get install -y --no-install-recommends \
+        openssh-server \
+        vsftpd \
+        apache2 \
+        php \
+        php-mysql \
+        libapache2-mod-php \
+        mariadb-server \
+        mariadb-client \
+        redis-server \
+        wget curl git \
+        net-tools procps \
+        supervisor \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
+
+# ── SSH — root:toor ───────────────────────────────────────────
+RUN mkdir -p /var/run/sshd && \
+    echo 'root:toor' | chpasswd && \
+    sed -i 's/#PermitRootLogin.*/PermitRootLogin yes/'        /etc/ssh/sshd_config && \
+    sed -i 's/PermitRootLogin prohibit-password/PermitRootLogin yes/' /etc/ssh/sshd_config && \
+    echo 'PasswordAuthentication yes' >> /etc/ssh/sshd_config && \
+    echo 'UsePAM no'                  >> /etc/ssh/sshd_config
+
+# ── FTP — anónimo ─────────────────────────────────────────────
+RUN mkdir -p /var/ftp/pub && chmod 777 /var/ftp/pub
+
+RUN echo "listen=YES"                   >> /etc/vsftpd.conf && \
+    echo "anonymous_enable=YES"         >> /etc/vsftpd.conf && \
+    echo "local_enable=YES"             >> /etc/vsftpd.conf && \
+    echo "write_enable=YES"             >> /etc/vsftpd.conf && \
+    echo "anon_upload_enable=YES"       >> /etc/vsftpd.conf && \
+    echo "anon_mkdir_write_enable=YES"  >> /etc/vsftpd.conf && \
+    echo "anon_root=/var/ftp"           >> /etc/vsftpd.conf && \
+    echo "no_anon_password=YES"         >> /etc/vsftpd.conf && \
+    echo "pasv_enable=YES"              >> /etc/vsftpd.conf && \
+    echo "pasv_min_port=30000"          >> /etc/vsftpd.conf && \
+    echo "pasv_max_port=30100"          >> /etc/vsftpd.conf
+
+RUN printf 'DB_PASSWORD=admin123\nAPI_KEY=sk-test-1234567890\n' > /var/ftp/pub/config_backup.txt
+
+# ── Apache + PHP ──────────────────────────────────────────────
+RUN a2enmod rewrite 2>/dev/null || true && \
+    echo '<?php phpinfo(); ?>' > /var/www/html/info.php && \
+    sed -i 's/AllowOverride None/AllowOverride All/' /etc/apache2/apache2.conf 2>/dev/null || true
+
+RUN git clone --depth 1 https://github.com/digininja/DVWA.git /var/www/html/dvwa 2>/dev/null || \
+    ( mkdir -p /var/www/html/dvwa && \
+      echo '<html><body><h1>DVWA Placeholder</h1></body></html>' > /var/www/html/dvwa/index.html )
+
+# ── MySQL — root sin contraseña ───────────────────────────────
+RUN mkdir -p /var/run/mysqld && chown mysql:mysql /var/run/mysqld
+
+# Script de init — printf línea a línea (sin heredoc)
+RUN printf '#!/bin/bash\n'                                                   > /init_mysql.sh
+RUN printf 'service mariadb start\n'                                        >> /init_mysql.sh
+RUN printf 'sleep 3\n'                                                      >> /init_mysql.sh
+RUN printf 'mysql -u root -e "CREATE DATABASE IF NOT EXISTS dvwa;"\n'      >> /init_mysql.sh
+RUN printf 'mysql -u root -e "CREATE USER IF NOT EXISTS dvwa@'"'"'%%'"'"' IDENTIFIED BY '"'"'p@ssw0rd'"'"';"\n' >> /init_mysql.sh
+RUN printf 'mysql -u root -e "GRANT ALL ON dvwa.* TO dvwa@'"'"'%%'"'"';"\n'                                      >> /init_mysql.sh
+RUN printf 'mysql -u root -e "GRANT ALL PRIVILEGES ON *.* TO root@'"'"'%%'"'"' IDENTIFIED BY '"'"''"'"';"\n'     >> /init_mysql.sh
+RUN printf 'mysql -u root -e "FLUSH PRIVILEGES;"\n'                        >> /init_mysql.sh
+RUN chmod +x /init_mysql.sh
+
+# ── Redis — sin auth ──────────────────────────────────────────
+RUN sed -i 's/^bind 127.0.0.1.*/bind 0.0.0.0/'    /etc/redis/redis.conf && \
+    sed -i 's/^protected-mode yes/protected-mode no/' /etc/redis/redis.conf
+
+# ── Supervisor ────────────────────────────────────────────────
+RUN mkdir -p /var/log/supervisor /etc/supervisor/conf.d
+
+RUN printf '[supervisord]\nnodaemon=true\nuser=root\n'                            > /etc/supervisor/supervisord.conf && \
+    printf 'logfile=/var/log/supervisor/supervisord.log\n'                       >> /etc/supervisor/supervisord.conf && \
+    printf 'pidfile=/var/run/supervisord.pid\n'                                  >> /etc/supervisor/supervisord.conf && \
+    printf 'childlogdir=/var/log/supervisor\n\n'                                 >> /etc/supervisor/supervisord.conf && \
+    printf '[include]\nfiles=/etc/supervisor/conf.d/*.conf\n'                    >> /etc/supervisor/supervisord.conf
+
+RUN printf '[program:ssh]\ncommand=/usr/sbin/sshd -D -e\n'                        > /etc/supervisor/conf.d/ssh.conf && \
+    printf 'autostart=true\nautorestart=true\n'                                  >> /etc/supervisor/conf.d/ssh.conf && \
+    printf 'stdout_logfile=/var/log/supervisor/ssh.log\n'                        >> /etc/supervisor/conf.d/ssh.conf && \
+    printf 'stderr_logfile=/var/log/supervisor/ssh.log\n'                        >> /etc/supervisor/conf.d/ssh.conf
+
+RUN printf '[program:apache2]\ncommand=apachectl -D FOREGROUND\n'                 > /etc/supervisor/conf.d/apache2.conf && \
+    printf 'autostart=true\nautorestart=true\n'                                  >> /etc/supervisor/conf.d/apache2.conf && \
+    printf 'stdout_logfile=/var/log/supervisor/apache2.log\n'                    >> /etc/supervisor/conf.d/apache2.conf && \
+    printf 'stderr_logfile=/var/log/supervisor/apache2.log\n'                    >> /etc/supervisor/conf.d/apache2.conf
+
+RUN printf '[program:vsftpd]\ncommand=/usr/sbin/vsftpd /etc/vsftpd.conf\n'        > /etc/supervisor/conf.d/vsftpd.conf && \
+    printf 'autostart=true\nautorestart=true\n'                                  >> /etc/supervisor/conf.d/vsftpd.conf && \
+    printf 'stdout_logfile=/var/log/supervisor/vsftpd.log\n'                     >> /etc/supervisor/conf.d/vsftpd.conf && \
+    printf 'stderr_logfile=/var/log/supervisor/vsftpd.log\n'                     >> /etc/supervisor/conf.d/vsftpd.conf
+
+RUN printf '[program:mysql]\ncommand=/bin/bash -c "/init_mysql.sh && exec mysqld_safe"\n' > /etc/supervisor/conf.d/mysql.conf && \
+    printf 'autostart=true\nautorestart=false\n'                                 >> /etc/supervisor/conf.d/mysql.conf && \
+    printf 'stdout_logfile=/var/log/supervisor/mysql.log\n'                      >> /etc/supervisor/conf.d/mysql.conf && \
+    printf 'stderr_logfile=/var/log/supervisor/mysql.log\n'                      >> /etc/supervisor/conf.d/mysql.conf
+
+RUN printf '[program:redis]\ncommand=redis-server /etc/redis/redis.conf\n'        > /etc/supervisor/conf.d/redis.conf && \
+    printf 'autostart=true\nautorestart=true\n'                                  >> /etc/supervisor/conf.d/redis.conf && \
+    printf 'stdout_logfile=/var/log/supervisor/redis.log\n'                      >> /etc/supervisor/conf.d/redis.conf && \
+    printf 'stderr_logfile=/var/log/supervisor/redis.log\n'                      >> /etc/supervisor/conf.d/redis.conf
+
+# ── Puertos ───────────────────────────────────────────────────
+EXPOSE 21 22 80 3306 6379
+
+# ── Healthcheck ───────────────────────────────────────────────
+HEALTHCHECK --interval=20s --timeout=5s --start-period=30s --retries=5 \
+    CMD service ssh status > /dev/null 2>&1 || exit 1
+
+CMD ["/usr/bin/supervisord", "-c", "/etc/supervisor/supervisord.conf"]

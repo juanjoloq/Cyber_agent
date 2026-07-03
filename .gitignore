@@ -1,0 +1,84 @@
+# ── Entornos y variables sensibles ────────────────────────
+.env
+.env.local
+.env.*.local
+*.key
+*.pem
+secrets/
+
+# ── Python ─────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# ── Entornos virtuales ────────────────────────────────────
+.venv/
+venv/
+env/
+ENV/
+.python-version
+
+# ── Testing / cobertura ───────────────────────────────────
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+nosetests.xml
+coverage.xml
+*.cover
+*.log
+
+# ── Datos generados por el agente (contienen hallazgos reales) ──
+memory/*.json
+!memory/.gitkeep
+
+reports/output/
+!reports/output/.gitkeep
+
+# Evidencias, capturas de tráfico, dumps forenses
+evidence/
+*.pcap
+*.pcapng
+
+# ── Docker / infraestructura ──────────────────────────────
+infrastructure/*.log
+*.pid
+
+# ── IDEs / editores ────────────────────────────────────────
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# ── WSL / sistema ──────────────────────────────────────────
+*.bak
+
+# ── Herramientas de seguridad — salidas crudas ────────────
+*.xml
+!infrastructure/**/*.xml
+nmap_*.xml
+nikto_*.txt
+hydra_*.txt

@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.backends.legacy:build"
+
+[project]
+name = "cyber_agent"
+version = "1.0.0"
+description = "Agente de ciberseguridad multi-subagente"
+requires-python = ">=3.11"
+dependencies = [
+    "anthropic>=0.25.0",
+    "requests>=2.31.0",
+    "python-dotenv>=1.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-asyncio>=0.23.0",
+]
+
+[project.scripts]
+cyber-agent = "main:main_sync"
+
+[tool.setuptools.packages.find]
+# Encuentra automáticamente todos los paquetes (carpetas con __init__.py)
+where = ["."]
+include = [
+    "agent*",
+    "audit*",
+    "config*",
+    "services*",
+    "skills*",
+    "subagents*",
+    "tools*",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+
+[tool.pyright]
+pythonVersion = "3.11"
+include = ["."]

@@ -1,0 +1,588 @@
+# 🛡️ Cyber Agent
+
+> Agente autónomo de ciberseguridad para reconocimiento, análisis de vulnerabilidades y generación de reportes automatizados.
+
+![Python](https://img.shields.io/badge/Python-3.11+-blue)
+![Docker](https://img.shields.io/badge/Docker-Required%20for%20Lab-blue)
+![Status](https://img.shields.io/badge/status-active-success)
+![License](https://img.shields.io/badge/license-MIT-green)
+
+---
+
+## 📌 Descripción
+
+**Cyber Agent** es un sistema autónomo que:
+
+* Analiza targets (IPs, dominios o redes)
+* Ejecuta pipelines de reconocimiento y pentesting
+* Utiliza LLMs para análisis inteligente
+* Genera reportes técnicos en `.md` y `.html`
+* Permite pruebas progresivas (sin herramientas → laboratorio completo)
+
+---
+
+## 🧠 Arquitectura general
+
+```text
+                ┌─────────────────────┐
+                │        CLI          │
+                │     main.py         │
+                └─────────┬───────────┘
+                          │
+                 ┌────────▼────────┐
+                 │     AGENT CORE   │
+                 │  (Planner + LLM) │
+                 └────────┬────────┘
+                          │
+        ┌─────────────────┼─────────────────┐
+        │                 │                 │
+ ┌──────▼──────┐   ┌──────▼──────┐   ┌──────▼──────┐
+ │   OSINT     │   │  Pentesting │   │ Hardening   │
+ │ dns/subdom  │   │ nmap/vuln   │   │ CVE/patch   │
+ └─────────────┘   └─────────────┘   └─────────────┘
+
+                          │
+                 ┌────────▼────────┐
+                 │   REPORTING      │
+                 │  MD + HTML       │
+                 └─────────────────┘
+```
+
+---
+
+# 🚀 Instalación (setup inicial)
+
+```bash
+cd cyber_agent
+pip install -r requirements.txt
+cp .env.example .env
+```
+
+Edita `.env` con tus credenciales:
+
+### Opción A — Enterprise
+
+```env
+DEFAULT_LLM_PROVIDER=enterprise
+ENTERPRISE_AI_URL=https://tu-servidor/api/chat/completions
+ENTERPRISE_AI_KEY=tu-key
+ENTERPRISE_AI_EMAIL=tu@email.com
+ENTERPRISE_MODEL=innti-dev
+```
+
+### Opción B — Anthropic
+
+```env
+DEFAULT_LLM_PROVIDER=anthropic
+ANTHROPIC_API_KEY=sk-ant-...
+```
+
+---
+
+# 🧪 Cómo probar el agente
+
+El sistema tiene **3 niveles de prueba progresivos**:
+
+> ⚠️ Siempre empieza por el Nivel 1
+
+---
+
+## 🟢 Nivel 1 — Sin Docker, sin herramientas (5 minutos)
+
+Valida:
+
+* El agente carga
+* El LLM responde
+* El pipeline funciona
+
+### ▶️ Dry Run (simulación total)
+
+```bash
+python main.py --target 192.168.1.1 --mode recon --dry-run
+```
+
+Salida esperada:
+
+```
+[→] Plan: 4 pasos — modo recon
+[DRY RUN] port_scan simulado
+[DRY RUN] dns_enum simulado
+```
+
+---
+
+### ▶️ Recon con LLM (sin nmap)
+
+```bash
+python main.py --target 192.168.1.1 --mode recon
+```
+
+* El LLM simula el reconocimiento
+* Se generan reportes en:
+
+```bash
+reports/output/<session_id>/
+```
+
+---
+
+### ▶️ Modo interactivo
+
+```bash
+python main.py
+```
+
+---
+
+## 🟡 Nivel 2 — Con nmap (entorno real controlado)
+
+Valida:
+
+* Pipeline real
+* Integración con herramientas
+
+### Instalar nmap
+
+```bash
+# Windows
+https://nmap.org/download.html#windows
+    # 1. Instala el nmap-version-setup.exe 
+    # 2. Reinicia tu terminal y Verifica 
+
+# Linux
+sudo apt install nmap
+
+# macOS
+brew install nmap
+
+# Verificar
+nmap --version
+```
+
+---
+
+### ▶️ Escaneo básico
+
+```bash
+python main.py --target 192.168.1.1 --mode recon
+```
+
+---
+
+### ▶️ Pipeline completo
+
+```bash
+python main.py --target 192.168.1.50 --mode full
+```
+
+Pipeline ejecutado:
+
+```
+1. sandbox_setup
+2. dns_enum
+3. subdomain_finder
+4. port_scan        ← nmap real
+5. vuln_analysis
+6. exploit_research
+7. hardening
+```
+
+---
+
+### ▶️ Ver reportes
+
+```bash
+ls reports/output/
+cat reports/output/<session_id>/report_<session_id>.md
+```
+
+Abrir HTML:
+
+```bash
+xdg-open reports/output/<session_id>/report_<session_id>.html
+```
+
+---
+
+### ▶️ Retomar sesión
+
+```bash
+python main.py --session <session_id> --mode report
+```
+
+---
+
+## 🔴 Nivel 3 — Laboratorio completo con Docker
+
+Valida:
+
+* Entorno real vulnerable
+* Ejecución completa del agente
+
+---
+
+### Requisitos
+
+```bash
+docker --version
+docker compose version
+```
+
+---
+
+### Construir imágenes
+
+```bash
+docker build -f infrastructure/Dockerfile.target -t cyberagent/target-lab .
+docker build -f infrastructure/Dockerfile.kali -t cyberagent/kali-tools .
+```
+
+---
+
+### Levantar laboratorio
+
+```bash
+docker compose -f infrastructure/docker-compose.yml up -d
+```
+
+Verificar:
+
+```bash
+docker compose ps
+```
+
+---
+
+### Probar target manualmente
+
+```bash
+docker exec -it cyberagent_attacker bash
+
+nmap -sV 172.20.0.3
+curl http://172.20.0.3/dvwa/
+```
+
+---
+
+### Ejecutar agente contra el lab
+
+```bash
+python main.py --target 172.20.0.3 --mode full --scope 172.20.0.0/24
+```
+
+---
+
+### Destruir laboratorio
+
+```bash
+docker compose down -v
+```
+
+---
+
+# 🧩 Modos de uso
+
+## Recon
+
+```bash
+python main.py --target example.com --mode recon
+
+python main.py --target IP --mode full
+```
+
+## Full
+
+```bash
+python main.py --target example.com --mode full
+
+python main.py --target IP --mode full
+```
+
+## Code Scan
+
+```bash
+# Las tres formas válidas de correr el análisis de código:
+
+# Con target "local" 
+python main.py --target local --code-scan "D:\DESARROLLOS\ModuloDePreguntasCapacitaciónTI" --mode code
+
+# Sin target — lo asigna a localhost automáticamente
+python main.py --code-scan "D:\DESARROLLOS\ModuloDePreguntasCapacitaciónTI" --mode code
+
+# Con target localhost explícito
+python main.py --target localhost --code-scan "D:\DESARROLLOS\ModuloDePreguntasCapacitaciónTI" --mode code
+```
+
+Detecta:
+
+* SQL Injection
+* Hardcoded secrets
+* JWT inseguros
+* SSRF / XXE
+* Dependencias vulnerables
+
+## hardening
+
+```bash
+# Modo completo contra tu red
+python main.py --target 192.168.1.1 --mode full
+
+# Solo hardening (reporte de sesión existente)
+python main.py --target 192.168.1.1 --mode report --session <id>
+
+# Contra el lab Docker (encontrará Redis sin auth, MySQL sin pass, SSH root:toor)
+python main.py --target 172.20.0.3 --mode full
+
+```
+
+## Cleanup — destruir el lab
+
+```bash
+# Destruir todos los contenedores y redes
+docker compose -f infrastructure/docker-compose.yml down -v
+ 
+# Verificar que no quedaron recursos huérfanos
+docker ps -a | grep cyberagent
+docker network ls | grep cyberagent
+ 
+# Si quedaron recursos huérfanos del agente (no del compose):
+docker rm -f $(docker ps -aq --filter name=cyberagent) 2>/dev/null
+docker network rm $(docker network ls -q --filter name=cyberagent) 2>/dev/null
+```
+
+---
+
+# ⚙️ Argumentos disponibles
+
+```bash
+--target IP/DOMINIO
+--scope IP [IP ...]
+--mode recon|full|report|code
+--session ID
+--llm anthropic|enterprise
+--code-scan RUTA
+--dry-run
+```
+
+---
+
+# 📁 Estructura de outputs
+
+```text
+reports/output/<session_id>/
+├── report_<id>.md
+├── report_<id>.html
+└── evidencias/
+
+memory/
+└── <session_id>.json
+```
+
+---
+
+# 🐞 Debug
+
+```bash
+DEBUG=true python main.py --target 192.168.1.1 --mode recon
+```
+
+Ver memoria:
+
+```bash
+cat memory/<session_id>.json | python -m json.tool
+```
+
+---
+
+# ⚠️ Problemas comunes
+
+| Error                 | Causa               | Solución                          |
+| --------------------- | ------------------- | --------------------------------- |
+| `.env no configurado` | Falta configuración | `cp .env.example .env`            |
+| `nmap no instalado`   | Tool missing        | Instalar nmap                     |
+| `ModuleNotFoundError` | Dependencias        | `pip install -r requirements.txt` |
+| `Docker healthcheck`  | Inicio lento        | Esperar 30s                       |
+| `HIGH_FAILURE_RATE`   | Fallos en pipeline  | Activar DEBUG                     |
+
+---
+
+# ⚠️ Consideraciones legales
+
+* Solo ejecutar contra sistemas propios o autorizados
+* No escanear infraestructura de terceros sin permiso
+* Uso educativo y controlado
+
+---
+
+# ESTRUCTURA PRINCIPAL DEL AGENTE
+```text
+cyber_agent/
+│
+├── main.py                     # Entrypoint — CLI / FastAPI
+├── .env                        # Configuración y API keys
+├── .env.example
+├── pyproject.toml
+│
+├── agent/                      # Núcleo del orquestador principal
+│   ├── core.py                 # Orquestador — ejecuta el pipeline
+│   ├── router.py               # Planner — decide qué activar
+│   ├── scope_guard.py          # Valida acciones dentro del scope
+│   │
+│   └── personalities/          # Personalidades del agente
+│       ├── __init__.py
+│       ├── base.py             # Tono base compartido
+│       ├── orchestrator.py     # "Coordina, no ejecutes"
+│       ├── analyst.py          # Análisis técnico + CVSS
+│       └── reporter.py         # Generación de reportes
+│
+├── skills/                     # Capacidades del agente principal
+│   ├── recon/
+│   │   ├── SKILL.md            # Carga SKILL.md + llama al LLM
+│   │   └── recon.py            # Cuándo activar + qué retornar
+│   │
+│   ├── vuln_analysis/
+│   │   ├── SKILL.md
+│   │   └── vuln_analysis.py
+│   │
+│   ├── exploit_research/
+│   │   ├── SKILL.md
+│   │   └── exploit_research.py
+│   │
+│   └── remediation/
+│       ├── SKILL.md
+│       └── remediation.py
+│
+├── subagents/                  # Agentes especializados con pipeline propio
+│
+│   ├── pentest/                # Subagente de pentesting activo
+│   │   ├── core.py
+│   │   ├── router.py
+│   │   ├── personalities/
+│   │   │   └── __init__.py
+│   │   └── skills/
+│   │       ├── port_scan/
+│   │       │   ├── SKILL.md
+│   │       │   └── port_scan.py
+│   │       ├── vuln_scan/
+│   │       │   ├── SKILL.md
+│   │       │   └── vuln_scan.py
+│   │       └── exploit/
+│   │           ├── SKILL.md
+│   │           └── exploit.py
+│
+│   ├── osint/                  # Subagente de reconocimiento pasivo
+│   │   ├── core.py
+│   │   ├── router.py
+│   │   ├── personalities/
+│   │   │   └── __init__.py
+│   │   └── skills/
+│   │       ├── dns_enum/
+│   │       │   ├── SKILL.md
+│   │       │   └── dns_enum.py
+│   │       ├── subdomain_finder/
+│   │       │   ├── SKILL.md
+│   │       │   └── subdomain_finder.py
+│   │       └── metadata_extractor/
+│   │           ├── SKILL.md
+│   │           └── metadata_extractor.py
+│
+│   ├── hacking_tools/          # Subagente de herramientas especializadas
+│   │   ├── core.py
+│   │   ├── router.py
+│   │   ├── personalities/
+│   │   │   └── __init__.py
+│   │   └── skills/
+│   │       ├── web_attack/
+│   │       │   ├── SKILL.md
+│   │       │   └── web_attack.py
+│   │       ├── brute_force/
+│   │       │   ├── SKILL.md
+│   │       │   └── brute_force.py
+│   │       └── payload_gen/
+│   │           ├── SKILL.md
+│   │           └── payload_gen.py
+│
+│   ├── docker_env/            # Subagente de entornos y sandboxing
+│   │   ├── core.py
+│   │   ├── router.py
+│   │   ├── personalities/
+│   │   │   └── __init__.py
+│   │   └── skills/
+│   │       ├── sandbox_setup/
+│   │       │   ├── SKILL.md
+│   │       │   └── sandbox_setup.py
+│   │       ├── network_isolation/
+│   │       │   ├── SKILL.md
+│   │       │   └── network_isolation.py
+│   │       └── lab_manager/
+│   │           ├── SKILL.md
+│   │           └── lab_manager.py
+│
+│   ├── forensics/                  # Subagente de análisis forense
+│   │   ├── core.py
+│   │   ├── router.py
+│   │   ├── personalities/
+│   │   │   └── __init__.py
+│   │   └── skills/
+│   │       ├── traffic_analysis/
+│   │       │   ├── SKILL.md
+│   │       │   └── traffic_analysis.py
+│   │       ├── log_parser/
+│   │       │   ├── SKILL.md
+│   │       │   └── log_parser.py
+│   │       └── artifact_extractor/
+│   │           ├── SKILL.md
+│   │           └── artifact_extractor.py
+│
+│   └── hardening/                  # Subagente de remediación y hardening
+│       ├── core.py
+│       ├── router.py
+│       ├── personalities/
+│       │   └── __init__.py
+│       └── skills/
+│           ├── patch_advisor/
+│           │   ├── SKILL.md
+│           │   └── patch_advisor.py
+│           ├── config_hardener/
+│           │   ├── SKILL.md
+│           │   └── config_hardener.py
+│           └── cve_lookup/
+│               ├── SKILL.md
+│               └── cve_lookup.py
+│
+├── audit/                      # Pipeline interno — siempre corre tras cada sesión
+│   ├── scanner.py              # Valida scope, detecta acciones fuera de límites
+│   └── reporter.py             # Reporte final consolidado (1 llamada LLM)
+│
+├── tools/                      # Código determinista (sin LLM)
+│   ├── nmap_runner.py          # Ejecuta nmap, retorna JSON estructurado
+│   ├── docker_manager.py       # Crea/destruye contenedores y redes
+│   ├── file_manager.py         # Leer/escribir evidencias y outputs
+│   ├── diff_parser.py          # Parsea diffs de configuraciones
+│   └── report_builder.py       # Ensambla el reporte final en markdown/PDF
+│
+├── infrastructure/             # Dockerfiles e imágenes base
+│   ├── Dockerfile.kali         # Imagen con todas las herramientas preinstaladas
+│   ├── Dockerfile.target       # Target vulnerable para labs internos
+│   └── docker-compose.yml
+│
+├── services/
+│   ├── llm/
+│   │   └── factory.py          # Cliente LLM
+│   ├── memory.py               # Persistencia de sesiones
+│   └── context.py              # Contexto para skills
+│
+├── config/
+│   └── settings.py             # Configuración global
+│
+├── memory/                     # Sesiones guardadas
+│   └── session_example.json
+│
+└── tests/
+    ├── unit/
+    ├── integration/
+    └── labs/
+        ├── dvwa_lab.py
+        └── metasploitable_lab.py
+
+```
